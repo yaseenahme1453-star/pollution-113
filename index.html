@@ -181,6 +181,31 @@ textarea{min-height:110px;resize:vertical}
 .lgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:8px 0}
 .lrow{font-size:13px}
 .lrow .lr{display:flex;justify-content:space-between}
+
+/* timed exams + WhatsApp */
+input[type=datetime-local]{font:inherit;font-size:16px;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:12px 14px}
+.modal{position:fixed;inset:0;z-index:60;background:rgba(5,15,10,.55);display:flex;align-items:flex-end;justify-content:center;padding:env(safe-area-inset-top,0px) 0 0}
+.modal .panel{background:var(--bg);color:var(--ink);width:min(640px,100%);max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:18px max(5vw,16px) calc(18px + env(safe-area-inset-bottom,0px))}
+@media (min-width:700px){.modal{align-items:center}.modal .panel{border-radius:18px}}
+a.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.btn.sm{min-height:40px;padding:6px 14px;font-size:15px}
+.kv{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;color:var(--mut);margin:10px 0}
+.kv b{color:var(--ink);white-space:nowrap}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.drow{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-bottom:1px solid var(--line);padding:8px 0}
+.drow .chip{min-height:36px;padding:4px 10px;font-size:13.5px}
+.pal{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.pal button{width:38px;height:38px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);font-weight:700}
+.pal button.done{background:color-mix(in srgb,var(--g) 18%,transparent);border-color:var(--g)}
+.pal button.cur{outline:3px solid var(--y);outline-offset:1px}
+.timer{font:700 20px/1 "Readex Pro",sans-serif;background:var(--gfield);color:var(--onG);border-radius:10px;padding:8px 12px;direction:ltr;min-width:76px;text-align:center}
+.timer.low{background:var(--no);color:#fff}
+.alert{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;border:2px solid var(--y);background:color-mix(in srgb,var(--y) 16%,transparent);border-radius:16px;padding:14px 16px;margin-top:14px}
+.alert b{display:block;font-size:16.5px}
+.wab{margin-bottom:12px;padding:12px 14px}
+.wab>summary{cursor:pointer}
+.wa3{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:6px;align-items:center;margin-top:10px}
+.wa3 .btn{min-height:38px;padding:4px 6px;font-size:14px}
 </style>
 </head>
 <body>
@@ -215,7 +240,11 @@ const API={
   login:(s,p)=>call('login',s,p),
   boot:(t,cv)=>call('boot',t,cv),
   save:(t,p)=>call('saveProgress',t,p),
-  teacherDash:(t)=>call('getTeacherDashboard',t)
+  teacherDash:(t)=>call('getTeacherDashboard',t),
+  saveExam:(t,e)=>call('saveExam',t,e),
+  delExam:(t,id)=>call('deleteExam',t,id),
+  startExam:(t,id)=>call('startExam',t,id),
+  submitExam:(t,id,a)=>call('submitExam',t,id,a)
 };
 const nd=s=>String(s==null?'':s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).trim();
 const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
@@ -296,7 +325,7 @@ function showLogin(msg){
       TOKEN=r.token;MEMTK={t:r.token,seat:r.seat,name:r.name,role:r.role||'student'};LS.set('p113_tok',MEMTK);boot();
     }catch(err){$('#lerr').textContent='تعذر الاتصال، تأكد من الإنترنت ثم حاول مرة أخرى';b.disabled=false;b.textContent='دخول'}});
 }
-function logout(msg){flush();LS.del('p113_tok');MEMTK=null;TOKEN=null;U=null;S=null;showLogin(msg)}
+function logout(msg){stopTimer();closeModal();RUN=null;flush();LS.del('p113_tok');MEMTK=null;TOKEN=null;U=null;S=null;TD=null;DRAFT=null;showLogin(msg)}
 async function boot(){
   const tk=LS.get('p113_tok',null)||MEMTK;if(!tk){showLogin();return}
   TOKEN=tk.t;
@@ -311,7 +340,7 @@ async function boot(){
   if(typeof content==='string'){LS.set('p113_content',{cv:r.cv,json:content});content=JSON.parse(content)}
   else if(!content&&cached)content=JSON.parse(cached.json);
   C=content;BY={};C.items.forEach(i=>BY[i.id]=i);
-  U={seat:r.seat,name:r.name};
+  U={seat:r.seat,name:r.name};EXAMS=r.exams||[];ATT=r.att||{};if(r.now)CLOCK=r.now-Date.now();
   S=LS.get(skey(),null)||newState();S.q=S.q||[];S.mq=S.mq||[];
   if(r.state){try{S=merge(S,JSON.parse(r.state))}catch(e){}}
   saveLocal();
@@ -325,7 +354,7 @@ async function boot(){
   }
   setSync(r.offline?'off':'');go('home');flush();
 }
-$$('#tabs button').forEach(b=>b.onclick=()=>{if(RUN&&!confirmLeave())return;RUN=null;go(b.dataset.tab)});
+$$('#tabs button').forEach(b=>b.onclick=()=>{if(RUN&&!confirmLeave())return;stopTimer();RUN=null;go(b.dataset.tab)});
 function confirmLeave(){if(RUN&&RUN.kind==='mock')return true;return true}
 function go(tab,arg){TAB=tab;$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));window.scrollTo(0,0);
   ({home:renderHome,study:arg?()=>renderLesson(arg):renderStudy,practice:renderPractice,maps:renderMaps,exam:renderExam})[tab](arg)}
@@ -336,6 +365,7 @@ function renderHome(){
   const traps=C.items.filter(i=>i.trap).length;
   main.innerHTML=`<div class="hello"><div><h1>أهلًا يا ${esc(U.name.split(' ')[0])}</h1>
     <p class="muted" style="margin:4px 0 0">أتقنت ${sm.mastered} من ${C.items.length} سؤالًا</p></div></div>
+    ${examBanner()}
     <section class="card chrom"><div class="hd"><h3>كروماتوجرام إتقانك</h3><span class="small muted">اضغط قمة الدرس لمذاكرته</span></div>
     <div class="fig" id="chrom"></div></section>
     <section class="today"><div><span>مراجعة اليوم</span><b>${dq} سؤالًا</b><span class="small">${due} مستحقة للتكرار و${Math.min(fresh,Math.max(0,15-Math.min(due,15)))} جديدة</span></div>
@@ -350,6 +380,7 @@ function renderHome(){
      <button class="qbtn" data-q="exam"><b>امتحان تجريبي</b><span>20 درجة بنفس شكل الامتحان</span></button>
     </div>`;
   $('#go').onclick=()=>startSession(dailyQueue(15),'مراجعة اليوم','daily');
+  const gx=$('#goex');if(gx)gx.onclick=()=>examIntro(pendingExams()[0]);
   $$('.qbtn').forEach(b=>b.onclick=()=>quick(b.dataset.q));
   const el=$('#chrom');const draw=()=>drawChrom(el,C.lessons.map(l=>lessonM(l.n)));const ro=new ResizeObserver(draw);ro.observe(el);
 }
@@ -573,7 +604,7 @@ function buildMock(){
 }
 function renderExam(){
   const hist=(S.mocks||[]).slice().reverse();
-  main.innerHTML=`<h1>امتحان تجريبي</h1><p class="muted" style="margin:4px 0 0">بنفس شكل الامتحان العملي النهائي: 20 درجة، والزمن الرسمي ساعتان.</p>
+  main.innerHTML=examListHTML()+`<h1 style="${EXAMS.length?'margin-top:24px':''}">امتحان تجريبي</h1><p class="muted" style="margin:4px 0 0">بنفس شكل الامتحان العملي النهائي: 20 درجة، والزمن الرسمي ساعتان.</p>
    <div class="card" style="margin-top:14px"><div class="scroll"><table><thead><tr><th>السؤال</th><th>المحتوى</th><th>الدرجة</th></tr></thead><tbody>
    <tr><td class="k">الأول</td><td>10 عبارات صح أو خطأ مع تصويب الخاطئة</td><td>5</td></tr>
    <tr><td class="k">الثاني</td><td>10 عبارات أكمل</td><td>5</td></tr>
@@ -584,6 +615,7 @@ function renderExam(){
    ${hist.length?`<h2 style="margin-top:20px">محاولاتك</h2><div class="scroll"><table><thead><tr><th>التاريخ</th><th>الدرجة</th><th>س1</th><th>س2</th><th>س3</th><th>س4</th></tr></thead><tbody>${hist.map(m=>`<tr><td>${new Date(m.ts).toLocaleDateString('ar-EG')}</td><td><b>${m.total}</b>/20</td><td>${m.q1}</td><td>${m.q2}</td><td>${m.q3}</td><td>${m.q4}</td></tr>`).join('')}</tbody></table></div>`:''}`;
   $('#ms').onclick=()=>{if(!S.cur){S.cur=buildMock();saveLocal()}mockPage()};
   const mn=$('#mn');if(mn)mn.onclick=()=>{S.cur=buildMock();saveLocal();mockPage()};
+  bindExamList();
 }
 function mins(){return Math.round((Date.now()-S.cur.ts)/60000)}
 function mockPage(){
@@ -657,7 +689,7 @@ async function bootTeacher(){
   try{
     const r=await API.teacherDash(TOKEN);
     if(!r||!r.ok){if(r&&r.auth){logout(r.msg);return}main.innerHTML='<div class="card stack"><h2>تعذر التحميل</h2><p class="err">'+esc(r&&r.msg||'خطأ')+'</p><button class="btn pri" id="trt">إعادة المحاولة</button></div>';$('#trt').onclick=bootTeacher;return}
-    TD=r;renderTeacher();
+    TD=r;TD.exams=r.exams||[];TD.results=r.results||[];TVIEW='stu';renderTeacher();
   }catch(e){main.innerHTML='<div class="card stack"><h2>تعذر الاتصال</h2><button class="btn pri" id="trt">إعادة المحاولة</button></div>';$('#trt').onclick=bootTeacher}
 }
 function copyText(txt,okMsg){
@@ -673,7 +705,7 @@ function renderTeacher(){
   const avgM=sts.length?Math.round(sts.reduce((a,s)=>a+s.overall,0)/sts.length):0;
   const list=sts.filter(s=>TFILT==='all'||s.status===TFILT);
   const url=(!GAS_RUN&&/^https?:/.test(location.href))?location.href.split('?')[0].split('#')[0]:(TD.appUrl||location.href);
-  main.innerHTML=`<div class="row" style="justify-content:space-between">
+  main.innerHTML=`${tNav('stu')}<div class="row" style="justify-content:space-between">
     <div><h1>متابعة الطلاب</h1><p class="small muted" style="margin:2px 0 0">آخر تحديث: ${fmtDt(TD.updatedAt)}</p></div>
     <div class="row" style="gap:6px">
       <button class="btn" id="tprev" style="min-height:42px;padding:6px 12px;font-size:14px">👁 تجربة كطالب</button>
@@ -694,6 +726,7 @@ function renderTeacher(){
     <button class="chip ${TFILT==='stale'?'on':''}" data-f="stale">متوقف (${cnt.stale})</button>
    </div>
    ${cnt.never+cnt.nosolve>0?`<button class="btn wide" id="tcopy" style="margin-bottom:12px;min-height:42px;font-size:14.5px">نسخ أسماء من لم يستعملوا التطبيق (${cnt.never+cnt.nosolve})</button>`:''}
+   <details class="card wab"><summary><b>رسائل واتساب جماعية</b> <span class="small muted">تفتح رسالة كل طالب بالدور</span></summary><div class="seg" style="margin-bottom:0"><button class="chip" data-bulk="idle" type="button">تذكير لمن لم يراجع منذ 3 أيام</button><button class="chip" data-bulk="all" type="button">تذكير للجميع</button><button class="chip" data-bulk="result" type="button">النتائج للجميع</button><button class="chip" data-bulk="login" type="button">بيانات الدخول للجميع</button></div></details>
    <div>${list.length?list.map(s=>{const op=TOPEN.has(s.seat);return `<div class="tcard" data-ts="${s.seat}">
     <div class="hd"><div><b>${esc(s.name)}</b><div class="small muted">جلوس: ${s.seat} • حضور: ${s.att}% • دخول: ${s.logins}</div></div>
      <span class="badge ${s.status}">${ST_AR[s.status]}</span></div>
@@ -703,13 +736,15 @@ function renderTeacher(){
      <div><b>${s.overall}%</b><span>الإتقان</span></div>
      <div><b>${s.bestMock==null?'—':s.bestMock+'/20'}</b><span>التجريبي</span></div>
     </div>
+    <div class="wa3"><span class="small muted">واتساب</span><button class="btn sm" data-wa="remind" data-s="${s.seat}" type="button">تذكير</button><button class="btn sm" data-wa="result" data-s="${s.seat}" type="button">النتيجة</button><button class="btn sm" data-wa="login" data-s="${s.seat}" type="button">بيانات الدخول</button></div>
     ${op?`<div class="tdet">
-     <div class="small muted">آخر دخول: ${fmtDt(s.lastLogin)} • آخر حل: ${fmtDt(s.lastAct)} • الرقم السري: <b>${esc(s.pin)}</b></div>
+     <div class="small muted">آخر دخول: ${fmtDt(s.lastLogin)} • آخر حل: ${fmtDt(s.lastAct)} • الرقم السري: <b>${esc(s.pin)}</b> • الهاتف: <span dir="ltr">${esc(s.phone||'غير مسجل')}</span></div>
      <div class="lgrid">${(TD.lessons||[]).map((l,i)=>`<div class="lrow"><div class="lr"><span>د${l.n}</span><b>${s.lessons[i]||0}%</b></div><div class="bar"><i style="width:${s.lessons[i]||0}%"></i></div></div>`).join('')}</div>
      <button class="btn pri wide" data-rem="${s.seat}" style="min-height:42px;font-size:14.5px">نسخ رسالة تذكير للطالب (مع رقمه السري)</button>
     </div>`:`<div class="small muted" style="margin-top:6px;text-align:center">اضغط لعرض الدروس ورسالة التذكير ▾</div>`}
    </div>`}).join(''):'<div class="card muted" style="text-align:center">لا يوجد طلاب في هذا التصنيف.</div>'}</div>`;
   $('#tref').onclick=bootTeacher;
+  bindTNav();bindWa();
   $('#tprev').onclick=()=>{TPREV=true;boot()};
   $$('#tfs .chip').forEach(b=>b.onclick=()=>{TFILT=b.dataset.f;renderTeacher()});
   const cp=$('#tcopy');
@@ -721,7 +756,7 @@ function renderTeacher(){
     copyText(lines.join('\n'),'تم نسخ القائمة');
   };
   $$('.tcard').forEach(c=>c.onclick=e=>{
-    if(e.target.closest('[data-rem]'))return;
+    if(e.target.closest('[data-rem],[data-wa]'))return;
     const seat=+c.dataset.ts;TOPEN.has(seat)?TOPEN.delete(seat):TOPEN.add(seat);renderTeacher();
   });
   $$('[data-rem]').forEach(b=>b.onclick=e=>{
@@ -731,6 +766,265 @@ function renderTeacher(){
     const msg=`السلام عليكم يا ${first}،\nتذكير بالدخول على تطبيق مراجعة عملي التلوث 113 وحل مراجعة اليوم:\n${url}\nرقم الجلوس: ${s.seat}\nالرقم السري: ${s.pin}`;
     copyText(msg,'تم نسخ رسالة '+first);
   });
+}
+
+/* ---------- timed exams: shared scoring (same rules as the server) ---------- */
+function lisLen(a){const t=[];a.forEach(x=>{let lo=0,hi=t.length;while(lo<hi){const m=(lo+hi)>>1;if(t[m]<x)lo=m+1;else hi=m}t[lo]=x});return t.length}
+const EXT={tf:'صح وخطأ',mcq:'اختيار',multi:'أكمل',ord:'ترتيب',dia:'رسم'};
+const fmtDT=ms=>new Date(ms).toLocaleString('ar-EG',{weekday:'long',day:'numeric',month:'long',hour:'numeric',minute:'2-digit'});
+const n2=x=>String(Math.round(x*100)/100);
+const pc=x=>x==null||x===''?'—':Math.round(Number(x)*100)+'%';
+const daysAr=d=>d===1?'يوم':d===2?'يومين':d<=10?d+' أيام':d+' يومًا';
+const relDays=ms=>{if(!ms)return 'لم يبدأ';const d=Math.floor((Date.now()-ms)/864e5);return d<=0?'اليوم':d===1?'أمس':'منذ '+daysAr(d)};
+let EXAMS=[],ATT={},CLOCK=0,TIMER=null;
+const now=()=>Date.now()+CLOCK;
+const exOpen=e=>e.active!==false&&(!e.dl||now()<e.dl);
+const pendingExams=()=>EXAMS.filter(e=>exOpen(e)&&!(ATT[e.id]&&ATT[e.id].status==='done'));
+function stopTimer(){if(TIMER){clearInterval(TIMER);TIMER=null}}
+function examMeta(e){return `${e.ids.length} أسئلة${e.dur?'، المدة '+e.dur+' دقيقة':'، بلا مؤقت'}${e.dl?'، متاح حتى '+esc(fmtDT(e.dl)):''}`}
+function examBanner(){const pe=pendingExams()[0];return pe?`<section class="alert"><div><b>امتحان من أستاذك: ${esc(pe.title)}</b><span class="small">${examMeta(pe)}</span></div><button class="btn pri" id="goex" type="button">${ATT[pe.id]?'أكمل':'ابدأ'}</button></section>`:''}
+
+/* ---------- timed exams: student ---------- */
+function examListHTML(){
+  if(!EXAMS.length)return '';
+  return `<h2 style="margin-top:4px">امتحانات أستاذك</h2><div class="stack" style="margin-top:10px">${EXAMS.slice().reverse().map(e=>{const a=ATT[e.id];
+    const st=a&&a.status==='done'?`<b class="ok-t">درجتك ${n2(a.score)} من ${a.max}</b>`:a?'<span class="trap">بدأته ولم تسلّمه</span>':exOpen(e)?'<span class="src ex">متاح الآن</span>':'<span class="src">انتهى الموعد</span>';
+    const btn=a&&a.status==='done'?`<button class="btn" data-xr="${esc(e.id)}" type="button">${a.reveal?'التصحيح':'النتيجة'}</button>`:exOpen(e)||a?`<button class="btn pri" data-xs="${esc(e.id)}" type="button">${a?'أكمل':'ابدأ'}</button>`:'';
+    return `<div class="card"><div class="row" style="justify-content:space-between"><div><h3>${esc(e.title)}</h3><p class="small muted" style="margin:2px 0 6px">${examMeta(e)}</p>${st}</div>${btn}</div></div>`}).join('')}</div>`;
+}
+function bindExamList(){$$('[data-xs]').forEach(b=>b.onclick=()=>examIntro(EXAMS.find(e=>e.id===b.dataset.xs)));$$('[data-xr]').forEach(b=>b.onclick=()=>showTResult(EXAMS.find(e=>e.id===b.dataset.xr)))}
+function examIntro(e){
+  if(!e)return;if(ATT[e.id]&&ATT[e.id].status==='started'){startTExam(e);return}
+  RUN=null;window.scrollTo(0,0);
+  main.innerHTML=`<div class="run stack"><button class="chip" id="xb" type="button">→ رجوع</button><h1>${esc(e.title)}</h1>
+   <div class="card stack"><p style="margin:0">${examMeta(e)}.</p>
+   <ul class="pts"><li>يبدأ العد التنازلي عند الضغط على «ابدأ الآن»، ولا يتوقف إذا أغلقت الصفحة.</li><li>تنتقل بين الأسئلة بحرية، وتُحفظ إجاباتك أولًا بأول.</li><li>عند انتهاء الوقت تُسلَّم إجاباتك تلقائيًا.</li><li>للامتحان محاولة واحدة فقط.</li></ul>
+   <button class="btn pri wide" id="xgo" type="button">ابدأ الآن</button></div></div>`;
+  $('#xb').onclick=()=>go('exam');$('#xgo').onclick=()=>{$('#xgo').disabled=true;startTExam(e)};
+}
+async function startTExam(e){
+  let r;try{r=await API.startExam(TOKEN,e.id)}catch(x){toast('تعذر الاتصال، حاول مرة أخرى');go('exam');return}
+  if(r&&r.auth){logout(r.msg);return}if(!r||!r.ok){toast((r&&r.msg)||'الامتحان غير متاح');go('exam');return}
+  CLOCK=r.now-Date.now();
+  if(r.done){ATT[e.id]=r.att;showTResult(e);return}
+  ATT[e.id]={status:'started',startedAt:r.startedAt};
+  const key='p113_ex_'+U.seat+'_'+e.id,sv=LS.get(key,null)||{a:{},ord:shuffle(e.ids),op:{}};
+  RUN={kind:'texam',e,key,A:sv.a,order:sv.ord,op:sv.op,i:0,end:r.end||0};LS.set(key,sv);drawTExam();
+  stopTimer();if(RUN.end){TIMER=setInterval(tick,1000);tick()}
+}
+function tick(){const R=RUN;if(!R||R.kind!=='texam'){stopTimer();return}const left=Math.max(0,Math.round((R.end-now())/1000));const el=$('#tclock');
+  if(el){el.textContent=Math.floor(left/60)+':'+String(left%60).padStart(2,'0');el.classList.toggle('low',left<60)}
+  if(left<=0){stopTimer();submitTExam(true)}}
+const persistEx=()=>LS.set(RUN.key,{a:RUN.A,ord:RUN.order,op:RUN.op});
+function answered(it,v){if(v==null)return false;if(it.t==='multi')return v.length>0;if(it.t==='ord')return v.length===it.a.length;if(it.t==='dia')return !!(v.name||Object.values(v.spots||{}).some(Boolean));return v!==''}
+function drawTExam(){
+  const R=RUN,id=R.order[R.i],it=BY[id],last=R.i===R.order.length-1;window.scrollTo(0,0);
+  if(!it){toast('هذا السؤال لم يعد في البنك، انتقل للتالي');R.order=R.order.filter(x=>BY[x]);R.i=Math.min(R.i,R.order.length-1);if(!R.order.length){submitTExam(false);return}drawTExam();return}
+  main.innerHTML=`<div class="run"><div class="rtop">${R.end?'<span class="timer" id="tclock">…</span>':''}<div class="prog"><i style="width:${(R.i+1)/R.order.length*100}%"></i></div><span class="small muted">${R.i+1}/${R.order.length}</span></div>
+   <div class="pal">${R.order.map((x,k)=>`<button class="${k===R.i?'cur':''} ${answered(BY[x],R.A[x])?'done':''}" data-k="${k}" type="button">${k+1}</button>`).join('')}</div>
+   <div class="card qcard"><div class="qmeta"><span class="kind">${TYPE[it.t]}</span><span class="small muted">${esc(R.e.title)}</span></div><div id="eb"></div></div>
+   <div class="two" style="margin-top:14px"><button class="btn" id="ep" type="button" ${R.i?'':'disabled'}>السابق</button><button class="btn pri" id="en" type="button">${last?'تسليم الامتحان':'التالي'}</button></div>
+   ${last?'':'<button class="btn wide" id="es" type="button" style="margin-top:10px">تسليم الآن</button>'}</div>`;
+  eRender(it,$('#eb'),R.A[id],v=>{R.A[id]=v;persistEx();const b=$(`.pal [data-k="${R.i}"]`);if(b)b.classList.toggle('done',answered(it,v))});
+  $$('.pal [data-k]').forEach(b=>b.onclick=()=>{R.i=+b.dataset.k;drawTExam()});
+  $('#ep').onclick=()=>{R.i--;drawTExam()};
+  $('#en').onclick=()=>{if(last)askSubmit($('#en'));else{R.i++;drawTExam()}};
+  const es=$('#es');if(es)es.onclick=()=>askSubmit(es);
+  if(R.end)tick();
+}
+function askSubmit(btn){const R=RUN;const left=R.order.filter(x=>!answered(BY[x],R.A[x])).length;
+  if(btn.dataset.sure){submitTExam(false);return}btn.dataset.sure=1;btn.textContent=left?`لم تُجب عن ${left}، اضغط للتأكيد`:'اضغط مرة أخرى للتأكيد';btn.classList.add('pri')}
+async function submitTExam(auto){
+  const R=RUN;if(!R||R.kind!=='texam'||R.sending)return;R.sending=true;stopTimer();
+  main.innerHTML=`<p class="muted">${auto?'انتهى الوقت، ':''}جارٍ تسليم الإجابات…</p>`;
+  let r=null;try{r=await API.submitExam(TOKEN,R.e.id,R.A)}catch(x){}
+  if(r&&r.auth){logout(r.msg);return}
+  if(!r||!r.ok){R.sending=false;main.innerHTML=`<div class="run card stack"><h2>لم يصل التسليم</h2><p>${esc((r&&r.msg)||'إجاباتك محفوظة على هذا الجهاز. تأكد من الإنترنت ثم أعد التسليم.')}</p><button class="btn pri" id="rs" type="button">أعد التسليم</button></div>`;$('#rs').onclick=()=>submitTExam(true);return}
+  ATT[R.e.id]=r.att;LS.set('p113_exa_'+U.seat+'_'+R.e.id,R.A);LS.del(R.key);RUN=null;showTResult(R.e);
+}
+function eRender(it,el,val,set){
+  const R=RUN,op=k=>R.op[k];
+  if(it.t==='tf'){el.innerHTML=`<p class="stmt">${esc(it.q)}</p><div class="two"><button class="opt ${val===true?'sel':''}" data-v="1" type="button" style="text-align:center">صح</button><button class="opt ${val===false?'sel':''}" data-v="0" type="button" style="text-align:center">خطأ</button></div>`;
+    $$('[data-v]',el).forEach(b=>b.onclick=()=>{const v=b.dataset.v==='1';set(v);eRender(it,el,v,set)});return}
+  if(it.t==='mcq'){const ops=op(it.id)||(R.op[it.id]=shuffle([it.a,...it.d]));const im=it.img&&img(it.img);
+    el.innerHTML=`<p class="stmt">${esc(it.q)}</p>${im?`<div style="text-align:center"><img src="${im.src}" alt="" style="max-height:190px;max-width:100%;border-radius:10px;border:1px solid var(--line)"></div>`:''}${ops.map((o,i)=>`<button class="opt ${val===o?'sel':''}" data-o="${i}" type="button">${esc(o)}</button>`).join('')}`;
+    $$('[data-o]',el).forEach(b=>b.onclick=()=>{const v=ops[+b.dataset.o];set(v);eRender(it,el,v,set)});return}
+  if(it.t==='multi'){const ops=op(it.id)||(R.op[it.id]=shuffle([...it.a,...it.d]));const sel=new Set(val||[]);
+    el.innerHTML=`<p class="stmt">${esc(it.q)}</p><p class="small muted" style="margin-top:-8px">اختر كل الإجابات الصحيحة (${it.a.length})</p>${ops.map((o,i)=>`<button class="opt ${sel.has(o)?'sel':''}" data-o="${i}" type="button">${esc(o)}</button>`).join('')}`;
+    $$('[data-o]',el).forEach(b=>b.onclick=()=>{const o=ops[+b.dataset.o];sel.has(o)?sel.delete(o):sel.add(o);set([...sel]);b.classList.toggle('sel')});return}
+  if(it.t==='ord'){const pick=(val||[]).slice(),all=op(it.id)||(R.op[it.id]=shuffle(it.a.slice())),pool=all.filter(x=>!pick.includes(x));
+    el.innerHTML=`<p class="stmt">${esc(it.q)}</p><p class="small muted">اضغط الخطوات بالترتيب، واضغط خطوة مختارة لإرجاعها.</p><div class="picked">${pick.map((x,k)=>`<button class="opt sel" data-n="${k+1}" data-p="${k}" type="button">${esc(x)}</button>`).join('')||'<p class="small muted" style="margin:10px">ترتيبك يظهر هنا</p>'}</div>${pool.map((x,i)=>`<button class="opt" data-i="${i}" type="button">${esc(x)}</button>`).join('')}`;
+    $$('[data-i]',el).forEach(b=>b.onclick=()=>{pick.push(pool[+b.dataset.i]);set(pick);eRender(it,el,pick,set)});
+    $$('[data-p]',el).forEach(b=>b.onclick=()=>{pick.splice(+b.dataset.p,1);set(pick);eRender(it,el,pick,set)});return}
+  if(it.t==='dia'){const v=val?{spots:Object.assign({},val.spots),name:val.name||''}:{spots:{},name:''};const labs=op(it.id)||(R.op[it.id]=shuffle(it.spots.map(s=>s.lab))),names=op(it.id+'#n')||(R.op[it.id+'#n']=shuffle([it.name,...it.name_d]));
+    el.innerHTML=`<p class="stmt">${esc(it.q)}</p>${diaHTML(it,false)}<div class="stack" style="margin-top:12px">${it.spots.map(s=>`<label class="row" style="flex-wrap:nowrap"><b class="mk" style="position:static;transform:none;flex:none">${s.n}</b><select data-n="${s.n}"><option value="">اختر البيان رقم ${s.n}</option>${labs.map(l=>`<option ${v.spots[s.n]===l?'selected':''}>${esc(l)}</option>`).join('')}</select></label>`).join('')}<select id="nm"><option value="">اختر اسم الجهاز</option>${names.map(l=>`<option ${v.name===l?'selected':''}>${esc(l)}</option>`).join('')}</select></div>`;
+    $$('select[data-n]',el).forEach(s=>s.onchange=()=>{v.spots[s.dataset.n]=s.value;set({spots:Object.assign({},v.spots),name:v.name})});$('#nm',el).onchange=ev=>{v.name=ev.target.value;set({spots:Object.assign({},v.spots),name:v.name})};return}
+}
+function fmtAns(it,a){
+  if(a==null||a===''||(Array.isArray(a)&&!a.length))return '<span class="muted">لم تُجب</span>';
+  if(it.t==='tf')return a?'صح':'خطأ';
+  if(it.t==='mcq')return esc(a);
+  if(it.t==='multi')return a.map(esc).join('، ');
+  if(it.t==='ord')return `<ol class="steps">${a.map(x=>`<li>${esc(x)}</li>`).join('')}</ol>`;
+  if(it.t==='dia')return it.spots.map(s=>`${s.n}: ${esc((a.spots||{})[s.n]||'—')}`).join('، ')+`؛ الجهاز: ${esc(a.name||'—')}`;
+  return '';
+}
+const rightAns=it=>it.t==='dia'?{spots:Object.fromEntries(it.spots.map(s=>[s.n,s.lab])),name:it.name}:it.a;
+function showTResult(e){
+  const a=e&&ATT[e.id];if(!a)return;RUN=null;window.scrollTo(0,0);
+  const mine=a.answers||LS.get('p113_exa_'+U.seat+'_'+e.id,{})||{};
+  if(a.reveal&&a.details&&!LS.get('p113_exg_'+U.seat+'_'+e.id,null)){e.ids.forEach((id,k)=>{if(BY[id])grade(BY[id],a.details[k]||0,'texam')});LS.set('p113_exg_'+U.seat+'_'+e.id,1)}
+  main.innerHTML=`<div class="run stack"><button class="chip" id="xb" type="button">→ الامتحانات</button><h1>${esc(e.title)}</h1>
+   <div class="card"><div class="score">${n2(a.score)} <span style="font-size:24px">من ${a.max}</span></div><p class="muted" style="margin:6px 0 0">${pc(a.pct)}${a.mins?'، في '+a.mins+' دقيقة':''}${a.late?'، سُلّم بعد انتهاء الوقت':''}</p></div>
+   ${a.reveal&&a.details?e.ids.map((id,k)=>{const it=BY[id];if(!it)return '';const r=a.details[k]||0;const cls=r>=.99?'ok':r>=.5?'part':'no';
+     return `<div class="fb ${cls}"><div class="v">${k+1}. ${r>=.99?'صحيحة':r>=.5?'جزئية ('+n2(r)+')':'خاطئة'}</div><p style="margin:4px 0"><b>${esc(it.t==='dia'?it.name:it.q)}</b></p><p style="margin:4px 0">إجابتك: ${fmtAns(it,mine[id])}</p>${r<.99?`<p style="margin:4px 0">الصواب: ${fmtAns(it,rightAns(it))}</p>`:''}${it.t==='tf'&&!it.a?`<p style="margin:4px 0">التصويب: ${esc(it.c)}</p>`:''}</div>`}).join(''):`<p class="muted">${e.dl?'يظهر التصحيح بعد انتهاء موعد الامتحان ('+esc(fmtDT(e.dl))+').':'يظهر التصحيح عندما يتيحه أستاذ المادة.'}</p>`}
+   <button class="btn pri wide" id="xh" type="button">الرئيسية</button></div>`;
+  $('#xb').onclick=()=>go('exam');$('#xh').onclick=()=>go('home');
+}
+
+/* ---------- teacher: WhatsApp messages ---------- */
+let TVIEW='stu',DRAFT=null;
+const SIGN='أ/ أحمد ياسين';
+const firstName=n=>String(n||'').split(' ')[0];
+function waNum(p){let d=nd(p).replace(/\D/g,'');if(d.startsWith('00'))d=d.slice(2);if(d.length===11&&d[0]==='0')d='20'+d.slice(1);else if(d.length===10&&d[0]==='1')d='20'+d;return /^20\d{10}$/.test(d)?d:''}
+const waLink=(n,t)=>'https://wa.me/'+n+'?text='+encodeURIComponent(t);
+const tEx=()=>(TD&&TD.exams)||[],tRes=()=>(TD&&TD.results)||[];
+const resOf=(id,seat)=>tRes().find(x=>x.id===id&&x.seat===seat);
+const exOpenT=e=>e.active!==false&&(!e.dl||Date.now()<e.dl);
+const tUrl=()=>(!GAS_RUN&&/^https?:/.test(location.href))?location.href.split('?')[0].split('#')[0]:((TD&&TD.appUrl)||location.href);
+function msgRemind(s){
+  const pe=tEx().filter(e=>exOpenT(e)&&!(resOf(e.id,s.seat)||{}).end);
+  let t=`السلام عليكم يا ${firstName(s.name)}،\nتذكير بمراجعة عملي مقرر التلوث في البيئة الزراعية (113) على التطبيق.\n`;
+  t+=s.lastAct?`آخر مراجعة لك كانت ${relDays(s.lastAct)}، وإتقانك الآن ${s.overall}%.\n`:'لم تبدأ المراجعة على التطبيق بعد، وتكفيك ربع ساعة يوميًا.\n';
+  pe.forEach(e=>{t+=`\nمطلوب منك امتحان «${e.title}»: ${e.ids.length} أسئلة${e.dur?' في '+e.dur+' دقيقة':''}${e.dl?'، متاح حتى '+fmtDT(e.dl):''}.\n`});
+  return t+`\nرابط التطبيق: ${tUrl()}\nرقم الجلوس: ${s.seat}\nالرقم السري: ${s.pin}\n\n${SIGN}`;
+}
+function msgResult(s){
+  let t=`السلام عليكم يا ${firstName(s.name)}،\nتقرير متابعتك في عملي مقرر التلوث في البيئة الزراعية (113):\n`;
+  t+=`- نسبة الحضور: ${s.att}% (${s.attN||0} من المحاضرات)\n- الإتقان على التطبيق: ${s.overall}%، أتقنت ${s.mastered} سؤالًا${C?' من '+C.items.length:''}\n`;
+  if(s.answers)t+=`- نسبة إجاباتك الصحيحة: ${s.acc}% من ${s.answers} إجابة\n`;
+  if(s.mocks)t+=`- أفضل امتحان تجريبي: ${s.bestMock} من 20\n`;
+  tRes().filter(x=>x.seat===s.seat&&x.end).forEach(x=>{const e=tEx().find(y=>y.id===x.id);t+=`- امتحان «${e?e.title:x.id}»: ${n2(x.score)} من ${x.max} (${pc(x.pct)})\n`});
+  return t+`\n${SIGN}`;
+}
+function msgLogin(s){return `السلام عليكم يا ${firstName(s.name)}،\nهذه بيانات دخولك على تطبيق مراجعة عملي التلوث (113):\nالرابط: ${tUrl()}\nرقم الجلوس: ${s.seat}\nالرقم السري: ${s.pin}\nاحتفظ بالرقم السري لنفسك ولا تعطه لأحد.\n\n${SIGN}`}
+function msgNotice(s,e){return `السلام عليكم يا ${firstName(s.name)}،\nامتحان جديد في عملي التلوث (113): «${e.title}»\nعدد الأسئلة: ${e.ids.length}${e.dur?'\nالمدة: '+e.dur+' دقيقة تبدأ من ضغطك على «ابدأ»':''}${e.dl?'\nمتاح حتى: '+fmtDT(e.dl):''}\nتجده في تبويب «امتحان» بعد الدخول برقم جلوسك.\nالرابط: ${tUrl()}\n\n${SIGN}`}
+function msgExamRes(s,e){const x=resOf(e.id,s.seat);if(!x||!x.end)return `السلام عليكم يا ${firstName(s.name)}،\nلم تسلّم امتحان «${e.title}» بعد.${exOpenT(e)?'\nالامتحان متاح حتى '+(e.dl?fmtDT(e.dl):'يغلقه الأستاذ')+'.\nالرابط: '+tUrl():''}\n\n${SIGN}`;
+  return `السلام عليكم يا ${firstName(s.name)}،\nنتيجتك في امتحان «${e.title}»: ${n2(x.score)} من ${x.max} (${pc(x.pct)}).${x.late?'\nسُلّم بعد انتهاء الوقت.':''}\nتجد التصحيح في تبويب «امتحان» على التطبيق.\n\n${SIGN}`}
+function modal(html){closeModal();const d=document.createElement('div');d.className='modal';d.id='modal';d.innerHTML=`<div class="panel" dir="rtl">${html}</div>`;d.onclick=ev=>{if(ev.target===d)closeModal()};document.body.appendChild(d)}
+function closeModal(){const m=$('#modal');if(m)m.remove()}
+function compose(list,kind,e){
+  list=list.filter(Boolean);if(!list.length){toast('لا يوجد طلاب في هذه القائمة');return}
+  let i=0;const kinds=e?[['notice','إشعار الامتحان'],['eres','نتيجة الامتحان']]:[['remind','تذكير'],['result','النتيجة'],['login','بيانات الدخول']];
+  const build=(k,s)=>({remind:msgRemind,result:msgResult,login:msgLogin,notice:x=>msgNotice(x,e),eres:x=>msgExamRes(x,e)})[k](s);
+  const draw=()=>{const s=list[i],wa=waNum(s.phone),txt=build(kind,s),more=i<list.length-1;
+    modal(`<div class="row" style="justify-content:space-between;align-items:flex-start"><div><h2>${esc(s.name)}</h2><p class="small muted" style="margin:2px 0 0">رقم الجلوس ${s.seat}، الهاتف <span dir="ltr">${esc(s.phone||'غير مسجل')}</span></p></div>${list.length>1?`<span class="src">${i+1} من ${list.length}</span>`:''}</div>
+     <div class="seg">${kinds.map(k=>`<button class="chip ${k[0]===kind?'on':''}" data-mk="${k[0]}" type="button">${k[1]}</button>`).join('')}</div>
+     <textarea id="mt" style="min-height:230px">${esc(txt)}</textarea>
+     <div class="two" style="margin-top:10px">${wa?`<a class="btn pri" id="send" target="_blank" rel="noopener" href="${esc(waLink(wa,txt))}">إرسال عبر واتساب</a>`:'<button class="btn" disabled type="button">لا يوجد رقم هاتف</button>'}<button class="btn" id="mnext" type="button">${more?'التالي':'إغلاق'}</button></div>
+     <div class="row" style="justify-content:space-between;margin-top:8px"><p class="small muted" style="margin:0;flex:1">يفتح واتساب برسالة جاهزة، وتضغط «إرسال» هناك. يمكنك تعديل النص هنا أولًا.</p><button class="chip" id="mcopy" type="button">نسخ النص</button></div>`);
+    $('#mt').oninput=()=>{const a=$('#send');if(a)a.href=waLink(wa,$('#mt').value)};
+    $$('[data-mk]').forEach(b=>b.onclick=()=>{kind=b.dataset.mk;draw()});
+    const a=$('#send');if(a)a.addEventListener('click',()=>{a.textContent='✓ فُتح واتساب';if(more)$('#mnext').classList.add('pri')});
+    $('#mcopy').onclick=()=>copyText($('#mt').value,'تم نسخ الرسالة');
+    $('#mnext').onclick=()=>{if(more){i++;draw()}else closeModal()};
+  };draw();
+}
+function bindWa(){
+  $$('[data-wa]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();compose([(TD.students||[]).find(s=>s.seat===+b.dataset.s)],b.dataset.wa)});
+  $$('[data-bulk]').forEach(b=>b.onclick=()=>{const k=b.dataset.bulk,on=(TD.students||[]).filter(s=>s.active!==false);
+    if(k==='idle')compose(on.filter(s=>!s.lastAct||Date.now()-s.lastAct>3*864e5),'remind');else if(k==='all')compose(on,'remind');else compose(on,k)});
+}
+
+/* ---------- teacher: timed exams ---------- */
+const tNav=cur=>`<div class="seg" style="margin-top:0"><button class="chip ${cur==='stu'?'on':''}" data-tv="stu" type="button">الطلاب</button><button class="chip ${cur!=='stu'?'on':''}" data-tv="ex" type="button">الامتحانات المؤقتة (${tEx().length})</button></div>`;
+function bindTNav(){$$('[data-tv]').forEach(b=>b.onclick=()=>{closeModal();goT(b.dataset.tv)})}
+async function ensureC(){
+  if(C)return true;const cached=LS.get('p113_content',null);
+  try{const r=await API.boot(TOKEN,cached?cached.cv:'');if(r&&r.auth){logout(r.msg);return false}if(!r||!r.ok)throw 0;
+    let c=r.content;if(typeof c==='string'){LS.set('p113_content',{cv:r.cv,json:c});c=JSON.parse(c)}else if(!c&&cached)c=JSON.parse(cached.json);
+    if(!c)throw 0;C=c}catch(e){if(!cached)return false;C=JSON.parse(cached.json)}
+  BY={};C.items.forEach(i=>BY[i.id]=i);return true;
+}
+async function goT(view,arg){
+  TVIEW=view;closeModal();window.scrollTo(0,0);
+  if(view==='stu'){renderTeacher();return}
+  if(!C){main.innerHTML='<p class="muted">جارٍ تحميل بنك الأسئلة…</p>';if(!(await ensureC())){main.innerHTML='<div class="card stack"><h2>تعذر تحميل بنك الأسئلة</h2><button class="btn pri" id="trt" type="button">إعادة المحاولة</button></div>';$('#trt').onclick=()=>goT(view,arg);return}}
+  if(view==='res')renderTResults(arg);else renderTExams();
+}
+async function refreshT(after){
+  try{const r=await API.teacherDash(TOKEN);if(r&&r.auth){logout(r.msg);return}if(r&&r.ok){TD=r;TD.exams=r.exams||[];TD.results=r.results||[];toast('حُدّثت البيانات')}else toast((r&&r.msg)||'تعذر التحديث')}catch(e){toast('تعذر التحديث')}
+  (after||(()=>goT(TVIEW)))();
+}
+function exPool(f){return C.items.filter(i=>f.ts.has(i.t)&&(!f.ls.size||f.ls.has(i.l)))}
+function drawPick(f,n,not){const pool=exPool(f).filter(i=>!not.includes(i.id));return pool.map(x=>({x,k:Math.random()*(1+(f.pref?freq(x):0))})).sort((a,b)=>b.k-a.k).slice(0,n).map(o=>o.x.id)}
+function renderTExams(){
+  const exs=tEx();
+  if(!DRAFT)DRAFT={title:'امتحان قصير '+(exs.length+1),ls:new Set(),ts:new Set(['tf','mcq','multi']),n:10,dur:15,dl:'',show:'now',pref:true,ids:[]};
+  const f=DRAFT,ex=exs.slice().sort((a,b)=>(b.created||0)-(a.created||0)),stuN=(TD.students||[]).filter(s=>s.active!==false).length;
+  main.innerHTML=`${tNav('ex')}<h1>الامتحانات المؤقتة</h1><p class="muted" style="margin:4px 0 0">تختار الدروس والنوع والمدة، فيسحب التطبيق الأسئلة من البنك، وتراجعها ثم تنشرها للطلاب.</p>
+   <details class="card" style="margin-top:14px" ${ex.length&&!f.ids.length?'':'open'} id="newx"><summary><b>امتحان جديد</b></summary><div class="stack" style="margin-top:12px">
+    <label class="stack"><b>العنوان</b><input type="text" id="xt" value="${esc(f.title)}"></label>
+    <div><b>الدروس</b> <span class="small muted">(بدون اختيار = كل الدروس)</span><div class="seg">${C.lessons.map(l=>`<button class="chip ${f.ls.has(l.n)?'on':''}" data-xl="${l.n}" type="button">${l.n}. ${esc(l.name)}</button>`).join('')}</div></div>
+    <div><b>أنواع الأسئلة</b><div class="seg">${Object.keys(EXT).map(t=>`<button class="chip ${f.ts.has(t)?'on':''}" data-xty="${t}" type="button">${EXT[t]}</button>`).join('')}</div></div>
+    <div class="grid3"><label class="stack"><b>عدد الأسئلة</b><input type="tel" inputmode="numeric" id="xn" value="${f.n}"></label><label class="stack"><b>المدة بالدقائق</b><input type="tel" inputmode="numeric" id="xd" value="${f.dur}"><span class="small muted">0 = بلا مؤقت</span></label>
+     <label class="stack"><b>متاح حتى</b><input type="datetime-local" id="xdl" value="${esc(f.dl)}" style="direction:ltr"><span class="small muted">فارغ = حتى تغلقه</span></label></div>
+    <label class="row" style="flex-wrap:nowrap"><input type="checkbox" id="xp" ${f.pref?'checked':''} style="width:22px;height:22px;accent-color:var(--g)"><span>فضّل الأسئلة التي تكررت في الامتحانات السابقة</span></label>
+    <label class="stack"><b>عرض التصحيح للطالب</b><select id="xs"><option value="now" ${f.show==='now'?'selected':''}>فور التسليم</option><option value="after" ${f.show==='after'?'selected':''}>بعد انتهاء الموعد (الدرجة تظهر فورًا)</option></select></label>
+    <button class="btn" id="xpull" type="button">${f.ids.length?'اسحب أسئلة جديدة':'اسحب الأسئلة'}</button>
+    ${f.ids.length?`<div><b>${f.ids.length} سؤالًا</b><div class="stack" style="margin-top:8px">${f.ids.map((id,k)=>{const it=BY[id];return `<div class="drow"><div><span class="kind">${EXT[it.t]}</span> <span class="small muted">الدرس ${it.l}</span><p style="margin:4px 0 0">${k+1}. ${esc(it.t==='dia'?it.name:it.q)}</p></div><div class="row" style="flex-wrap:nowrap"><button class="chip" data-rp="${k}" type="button">بدّل</button><button class="chip" data-rm="${k}" type="button">حذف</button></div></div>`}).join('')}</div>
+     <div class="two" style="margin-top:10px"><button class="btn" id="xmore" type="button">أضف 5 أسئلة</button><button class="btn pri" id="xpub" type="button">انشر الامتحان</button></div></div>`:''}
+   </div></details>
+   <h2 style="margin-top:20px">المنشورة (${ex.length})</h2>
+   <div class="stack" style="margin-top:10px">${ex.map(e=>{const rs=tRes().filter(x=>x.id===e.id&&x.end),avg=rs.length?rs.reduce((a,x)=>a+x.pct,0)/rs.length:null;
+     return `<div class="card stack"><div class="row" style="justify-content:space-between;align-items:flex-start"><div><h3>${esc(e.title)}</h3><p class="small muted" style="margin:2px 0 0">${examMeta(e)}، التصحيح ${e.show==='after'?'بعد الموعد':'فور التسليم'}</p></div><span class="src ${exOpenT(e)?'ex':''}">${e.active===false?'مغلق':exOpenT(e)?'مفتوح':'انتهى الموعد'}</span></div>
+      <div class="kv"><span>سلّم <b>${rs.length} من ${stuN}</b></span><span>المتوسط <b>${pc(avg)}</b></span></div>
+      <div class="row"><button class="btn sm pri" data-xres="${esc(e.id)}" type="button">النتائج</button><button class="btn sm" data-xnot="${esc(e.id)}" type="button">إشعار واتساب</button><button class="btn sm" data-xed="${esc(e.id)}" type="button">الوقت والإتاحة</button><button class="btn sm" data-xdel="${esc(e.id)}" type="button">حذف</button></div>
+      <div id="ed_${esc(e.id)}"></div></div>`}).join('')||'<p class="muted">لم تنشر امتحانًا بعد.</p>'}</div>`;
+  bindTNav();
+  const keep=()=>{f.title=$('#xt').value;f.n=Math.max(1,Math.min(60,parseInt(nd($('#xn').value),10)||10));f.dur=Math.max(0,Math.min(180,parseInt(nd($('#xd').value),10)||0));f.dl=$('#xdl').value;f.pref=$('#xp').checked;f.show=$('#xs').value};
+  $$('[data-xl]').forEach(b=>b.onclick=()=>{keep();const v=+b.dataset.xl;f.ls.has(v)?f.ls.delete(v):f.ls.add(v);b.classList.toggle('on')});
+  $$('[data-xty]').forEach(b=>b.onclick=()=>{keep();const v=b.dataset.xty;f.ts.has(v)?f.ts.delete(v):f.ts.add(v);b.classList.toggle('on')});
+  $('#xpull').onclick=()=>{keep();if(!f.ts.size){toast('اختر نوعًا واحدًا على الأقل');return}f.ids=drawPick(f,f.n,[]);if(!f.ids.length)toast('لا توجد أسئلة بهذه الاختيارات');renderTExams()};
+  $$('[data-rm]').forEach(b=>b.onclick=()=>{keep();f.ids.splice(+b.dataset.rm,1);renderTExams()});
+  $$('[data-rp]').forEach(b=>b.onclick=()=>{keep();const k=+b.dataset.rp,nw=drawPick(f,1,f.ids);if(nw.length)f.ids[k]=nw[0];else toast('لا يوجد بديل');renderTExams()});
+  const more=$('#xmore');if(more)more.onclick=()=>{keep();f.ids=f.ids.concat(drawPick(f,5,f.ids));renderTExams()};
+  const pub=$('#xpub');if(pub)pub.onclick=async()=>{keep();if(!f.title.trim()){toast('اكتب عنوان الامتحان');return}
+    const dl=f.dl?new Date(f.dl).getTime():0;if(dl&&dl<Date.now()){toast('موعد الإتاحة في الماضي');return}
+    pub.disabled=true;pub.textContent='جارٍ النشر…';
+    try{const r=await API.saveExam(TOKEN,{title:f.title.trim(),ids:f.ids,dur:f.dur,dl,dlTxt:dl?fmtDT(dl):'',show:f.show,active:true});
+      if(r&&r.auth){logout(r.msg);return}
+      if(r&&r.ok){TD.exams=r.exams;DRAFT=null;toast('نُشر الامتحان للطلاب');renderTExams()}else{toast((r&&r.msg)||'تعذر النشر');pub.disabled=false;pub.textContent='انشر الامتحان'}}
+    catch(e){toast('تعذر الاتصال');pub.disabled=false;pub.textContent='انشر الامتحان'}};
+  $$('[data-xres]').forEach(b=>b.onclick=()=>goT('res',b.dataset.xres));
+  $$('[data-xnot]').forEach(b=>b.onclick=()=>{const e=tEx().find(x=>x.id===b.dataset.xnot);compose((TD.students||[]).filter(s=>s.active!==false&&!(resOf(e.id,s.seat)||{}).end),'notice',e)});
+  $$('[data-xdel]').forEach(b=>b.onclick=async()=>{if(!b.dataset.sure){b.dataset.sure=1;b.textContent='اضغط للتأكيد';b.classList.add('pri');return}
+    try{const r=await API.delExam(TOKEN,b.dataset.xdel);if(r&&r.auth){logout(r.msg);return}if(r&&r.ok){TD.exams=r.exams;toast('حُذف الامتحان، ونتائجه باقية في الجدول');renderTExams()}else toast((r&&r.msg)||'تعذر الحذف')}catch(e){toast('تعذر الاتصال')}});
+  $$('[data-xed]').forEach(b=>b.onclick=()=>{const e=tEx().find(x=>x.id===b.dataset.xed),box=document.getElementById('ed_'+e.id);
+    const loc=e.dl?new Date(e.dl-new Date(e.dl).getTimezoneOffset()*60000).toISOString().slice(0,16):'';
+    box.innerHTML=`<div class="soft stack"><div class="grid3"><label class="stack"><b>المدة بالدقائق</b><input type="tel" inputmode="numeric" id="ed_d" value="${e.dur}"></label><label class="stack"><b>متاح حتى</b><input type="datetime-local" id="ed_dl" value="${loc}" style="direction:ltr"></label>
+      <label class="stack"><b>الحالة</b><select id="ed_a"><option value="1" ${e.active!==false?'selected':''}>مفتوح للطلاب</option><option value="0" ${e.active===false?'selected':''}>مغلق</option></select></label></div>
+      <label class="stack"><b>عرض التصحيح</b><select id="ed_s"><option value="now" ${e.show==='now'?'selected':''}>فور التسليم</option><option value="after" ${e.show==='after'?'selected':''}>بعد انتهاء الموعد</option></select></label>
+      <button class="btn pri" id="ed_ok" type="button">حفظ</button></div>`;
+    $('#ed_ok').onclick=async()=>{const dl=$('#ed_dl').value?new Date($('#ed_dl').value).getTime():0;
+      try{const r=await API.saveExam(TOKEN,Object.assign({},e,{dur:parseInt(nd($('#ed_d').value),10)||0,dl,dlTxt:dl?fmtDT(dl):'',active:$('#ed_a').value==='1',show:$('#ed_s').value}));
+        if(r&&r.auth){logout(r.msg);return}
+        if(r&&r.ok){TD.exams=r.exams;toast('حُفظ');renderTExams()}else toast((r&&r.msg)||'تعذر الحفظ')}catch(x){toast('تعذر الاتصال')}}});
+}
+function renderTResults(id){
+  const e=tEx().find(x=>x.id===id);if(!e){goT('ex');return}
+  const rows=(TD.students||[]).map(s=>({s,x:resOf(e.id,s.seat)})).sort((a,b)=>((b.x&&b.x.end?b.x.pct:-1)-(a.x&&a.x.end?a.x.pct:-1))||a.s.seat-b.s.seat);
+  const done=rows.filter(r=>r.x&&r.x.end),qs=e.ids.map((q,k)=>{const v=done.map(r=>r.x.details?r.x.details[k]:null).filter(x=>x!=null);return {q,k,avg:v.length?v.reduce((a,b)=>a+b,0)/v.length:null}}).filter(o=>o.avg!=null).sort((a,b)=>a.avg-b.avg).slice(0,5);
+  main.innerHTML=`${tNav('ex')}<button class="chip" id="bk" type="button">→ الامتحانات</button><h1 style="margin-top:12px">${esc(e.title)}</h1><p class="muted" style="margin:4px 0 0">${examMeta(e)}</p>
+   <div class="stats"><div class="stat"><b>${done.length}</b><span>سلّموا</span></div><div class="stat"><b>${pc(done.length?done.reduce((a,r)=>a+r.x.pct,0)/done.length:null)}</b><span>المتوسط</span></div><div class="stat"><b>${rows.length-done.length}</b><span>لم يسلّموا</span></div></div>
+   <div class="seg"><button class="chip" id="sendres" type="button">إرسال النتائج لمن سلّموا</button><button class="chip" id="sendnot" type="button">تذكير من لم يسلّموا</button><button class="chip" id="rf2" type="button">تحديث</button></div>
+   <div class="scroll"><table><thead><tr><th>الطالب</th><th>الدرجة</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.map(({s,x})=>`<tr><td>${esc(s.name)}<div class="small muted">${s.seat}</div></td><td>${x&&x.end?`<b>${n2(x.score)}</b>/${x.max}<div class="small muted">${pc(x.pct)}</div>`:'—'}</td><td class="small">${!x?'لم يبدأ':x.end?(x.late?'سلّم متأخرًا':'سلّم')+(x.mins?' في '+x.mins+' د':''):'بدأ ولم يسلّم'}</td><td><button class="chip" data-r1="${s.seat}" type="button">واتساب</button></td></tr>`).join('')}</tbody></table></div>
+   ${qs.length?`<h2 style="margin-top:18px">أصعب الأسئلة</h2>${qs.map(o=>{const it=BY[o.q];return it?`<div class="fact"><p style="margin:0"><b>${pc(o.avg)}</b> متوسط الإجابة الصحيحة</p><p style="margin:4px 0 0">${esc(it.t==='dia'?it.name:it.q)}</p></div>`:''}).join('')}`:''}`;
+  bindTNav();
+  $('#bk').onclick=()=>goT('ex');$('#rf2').onclick=()=>refreshT(()=>goT('res',id));
+  $('#sendres').onclick=()=>compose(done.map(r=>r.s),'eres',e);
+  $('#sendnot').onclick=()=>compose(rows.filter(r=>!(r.x&&r.x.end)&&r.s.active!==false).map(r=>r.s),'notice',e);
+  $$('[data-r1]').forEach(b=>b.onclick=()=>{const s=(TD.students||[]).find(x=>x.seat===+b.dataset.r1),x=resOf(e.id,s.seat);compose([s],x&&x.end?'eres':'notice',e)});
 }
 
 boot();
